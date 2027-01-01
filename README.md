@@ -1,150 +1,56 @@
-# ShareDesk · Windows 文件夹共享管理方案
+# ShareDesk
 
-在一张列表里查看本机发布的 SMB 文件夹，按共享名关闭、恢复或新建网络入口。程序保留本地文件和 NTFS 权限。首版面向一台 Windows 电脑的管理员，普通用户可以先在只读模式下查看。
+[![Windows 构建与测试](https://github.com/weepwood/ShareDesk/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/weepwood/ShareDesk/actions/workflows/windows.yml)
 
-> **使用前请留意**　关闭会撤销一个网络入口。请先让客户端保存文件并断开连接。恢复依赖本机保存的原配置和原文件夹。首次真实操作建议在隔离环境里用空目录验收。
+用一个中文桌面窗口管理本机的 Windows SMB 文件夹共享。搜索共享名称、本地目录或网络路径，查看连接数和权限，按需关闭共享，并从保存的配置中恢复。
 
-![ShareDesk 主界面，使用演示数据](docs/preview.png)
+**Windows x64 · C# · WPF · .NET 10**　　[设计与验收方案](docs/design.md)　·　[自动构建](https://github.com/weepwood/ShareDesk/actions/workflows/windows.yml)
 
-## 01　从查看到恢复
+![ShareDesk 主窗口，使用演示数据](docs/preview.png)
 
-**启动**　打开 `ShareDesk.exe`。在普通权限下启动时，程序读取本机 SMB 列表。顶栏显示计算机名和当前模式。点击「试用演示」可在内存里走一遍关闭、新建和恢复流程，切回本机或退出后演示数据清空。需要直接进入演示时，可运行 `.\ShareDesk.exe --demo`。
+## 先试用
 
-| 想做的事 | 操作 | 怎么确认 |
-|---|---|---|
-| 找到共享目录 | 打开「普通共享」，用 Ctrl+F 搜索共享名或路径，F5 刷新 | 右侧显示本地路径、可复制的 UNC 路径、加密、连接数、枚举策略和共享权限 |
-| 关闭一个共享 | 点击「进入管理员模式」，通过 UAC 后重新选中目标，核对路径、连接数和关联共享，再点「关闭共享」 | 在「已关闭」中找到原名称。文件仍保留在磁盘上 |
-| 重新启动共享 | 管理员在「已关闭」选中记录，核对账户和权限后点击「恢复共享」 | 原名称重新上线，核对权限，再用授权账户从客户端验证 |
-| 首次共享一个目录 | 「新建共享」选目录，填写共享名和本机或域账户，选择只读或更改，核对后确认 | 共享已发布。客户端还需通过网络、身份验证和文件系统权限检查 |
-| 查看操作结果 | 管理员点击底栏「操作记录」 | 获取本机最近 200 条开始、已验证和异常记录。只看到「开始」时应先刷新核实 |
+1. 准备 Windows 11 x64、[.NET 10 Desktop Runtime x64](https://dotnet.microsoft.com/download/dotnet/10.0) 和 Windows 自带的 PowerShell 5.1 / SmbShare 模块。
+2. 登录 GitHub，在 [Windows 工作流](https://github.com/weepwood/ShareDesk/actions/workflows/windows.yml) 中打开最近一次成功的 `main` 构建，下载 **Artifacts** 下的 `ShareDesk-win-x64` 并解压。也可以直接从源码编译。
+3. 双击 `ShareDesk.exe` 进入本机视图。普通权限下只读。使用「试用演示」或运行 `.\ShareDesk.exe --demo`，即可在内存中体验开关和恢复流程。
 
-普通权限下点击需要写入的按钮会请求提权。取消 UAC 后仍保持只读。提权打开新窗口后需要再次选择目标和确认，程序不会自动继续此前的更改。
+当前可执行文件未签名。请核对来源后再运行，真实修改需要管理员权限。
 
-### 为什么按共享名管理
+## 日常使用
 
-例如 `D:\团队\图纸` 同时通过 `\\PC\图纸` 和 `\\PC\工程资料` 提供访问，且父级 `D:\团队` 也可能被发布。关闭「图纸」只撤销第一个入口。列表保留每个名称，详情会提醒同一目录及父子目录的其他普通共享。路径比较无法穷尽所有别名、管理员共享和其他网络协议。
+| 任务 | 操作 |
+| --- | --- |
+| 查看本机共享 | 用 `Ctrl+F` 搜索 `资料`、`D:\团队` 或 `\\PC\资料`。按 `F5` 刷新，或启用前台每 30 秒自动刷新 |
+| 关闭一个入口 | 进入管理员模式，核对共享名称、目录和连接数。程序保存并回读配置后再移除共享，保留文件和 NTFS 权限 |
+| 恢复原共享 | 在「已关闭」中选择记录。程序核对目录身份、同名冲突与原权限，恢复后再次检查 Windows 返回的配置 |
+| 新建共享 | 选择本地文件夹和指定账户。默认只读、要求加密，支持更改权限 |
+| 导出清单 | 保存当前分类及搜索结果为 UTF-8 CSV。包含本地和网络路径，不含账户、权限描述符、备注或快照 |
 
-「已开启」表示 Windows 报告共享在线，客户端是否能访问还取决于网络、账户、共享 ACL 和 NTFS 权限。「已关闭」仅收录本工具保存过、当前没有同名在线配置的待恢复项。工具无法推断过去被手动删除的共享及其原始权限。系统查询失败会显示错误，避免把故障误报为全部关闭。
+> [!IMPORTANT]
+> 移除 SMB 共享可能断开客户端并造成未保存数据丢失。请先保存文件、退出程序并断开相关网络映射。应用会检查连接及打开文件，检查后仍可能有新连接进入。详见 [Microsoft 的移除共享说明](https://learn.microsoft.com/en-us/powershell/module/smbshare/remove-smbshare)。
 
-## 02　首版范围与部署
+每个共享名称对应一个入口。别名、上级目录和管理共享可能仍可提供访问。只有通过本工具关闭且保留了本机快照的共享，才可从「已关闭」恢复。系统管理共享只读。首版不管理远程主机、群集、临时共享或特殊策略。
 
-| 项目 | 设计选择 |
-|---|---|
-| 技术栈 | C#、WPF、.NET 10 LTS、Windows PowerShell 5.1 自带的 SmbShare 模块。应用无第三方运行时库、常驻服务或额外数据库 |
-| 目标环境 | Windows 11 x64，已安装 .NET 10 Desktop Runtime x64。其他带桌面体验的 Windows 版本需单独验收。编译源码需要 .NET 10 SDK |
-| 管理边界 | 本机默认 SMB 实例、非群集的持久目录共享。只操作固定磁盘 NTFS 或 ReFS 上的本地非根目录 |
-| 系统保护 | 管理共享只读，保护盘符共享、ADMIN$、SYSVOL、NETLOGON 等。IPC$、打印机等非目录对象不进入列表 |
-| 特殊配置 | 群集、临时、作用域、持续可用、影子副本和无法识别或完整还原的已检测策略限制为只读。部分限制会在最终操作检查时提示 |
-| 保持原状 | 不删除文件，不改 NTFS 权限，不启停 LanmanServer，不开启 SMB 1，不修改防火墙、发现策略或系统管理共享 |
-| 暂不提供 | 远程主机、批量开关、强制踢出连接、自动定时恢复、复杂权限编辑、DFS 拓扑识别和跨机器迁移 |
+## 从源码构建
 
-**部署建议**　单文件程序依赖 .NET Desktop Runtime，当前构建未进行代码签名。仅从可信来源部署到非管理员无法替换的目录。若公司策略禁止脚本或提权，交由管理员审核签名与策略。不要通过降低执行策略或关闭安全防护来运行。程序只在本机管理 SMB，无需为它开放额外网络端口。
-
-## 03　关闭、恢复与新建
-
-### 关闭时先保存，再移除
-
-1. 管理员确认具体共享名、目录、UNC 路径及影响。应用获取跨进程互斥锁，重新读取实际配置，拒绝重名、权限变化、非在线、受保护或连接数未知及非零的对象。
-2. 打开目录及其父级的句柄，拒绝重解析点、受保护路径和不支持的磁盘，记录卷序列号及 128 位文件 ID。操作期间不允许通过这些句柄共享删除访问。
-3. 将设置写成 `Stopping` 快照，刷新注册表并回读比较。备份失败立即停止。调用系统前核对可用参数，使用 `Get-SmbOpenFile` 检查相关打开文件，重新核对连接和各设置。
-4. 仅向 `Remove-SmbShare` 传入唯一匹配的 CIM 对象。重新枚举，确认名称已消失后保存 `Stopped` 并写入结果。命令的免确认参数由应用内确认替代，程序不提供绕过连接检查的按钮。
-
-> **仍有时间差**　检查和 Windows 移除共享分属两次操作，期间新接入的客户端仍可能被断开。未写入磁盘的数据可能丢失。重要目录请安排维护窗口，并让客户端先结束使用。
-
-### 恢复时防止误共享
-
-1. 重新读取快照，确认仍是刚才查看的记录。检查所有共享中是否已有同名对象，并重新打开目录，比较卷与目录 ID。路径不存在、指向链接或目录已被替换时终止。文件 ID 用于降低误认风险，不能替代对目录内容、ACL 与账户现状的人工复核。
-2. 保存 `Starting`，把原共享名、路径、原始 SDDL 权限及支持的配置在同一次 `New-SmbShare` 调用中提交。无有效访问控制列表时拒绝恢复，禁止退回通用权限。
-3. 回读在线状态、权限和配置。验证通过后将快照标记为 `Restored`，不再显示为待恢复。回读不一致或超时时，共享可能已上线。程序显示告警，保留记录，避免自动删除可能被外部管理员创建的对象。
-
-### 新建共享的默认值
-
-默认填入当前管理员身份，支持显式指定可解析的本机或域账户、组。默认只授予共享读取权限，启用 SMB 加密和基于访问权限的目录枚举。「更改」包含删除能力，需要单独选择。程序拒绝 Everyone 等通用主体。组可能包含多名成员，提交前仍需核对组范围。启用加密时，不支持加密的客户端无法连接。
-
-共享权限决定网络入口允许的操作，文件系统权限仍然生效。程序从安全描述符显示账户或 SID 和允许或拒绝项。列表不计算嵌套组、继承规则及 NTFS 共同决定的最终权限。恢复原配置可能恢复原有的宽泛授权，需先审查。
-
-## 04　C# 工程与数据设计
-
-`ShareDesk.slnx` 包含界面、业务核心和测试三个项目。UI 使用后台任务调用业务层，所有写入由同一个管理器串行处理。界面只发出明确的本机操作请求。
-
-| 文件或接口 | 职责 |
-|---|---|
-| `ShareDesk.App/MainWindow.xaml` 和配套 C# | 列表、筛选、权限详情、操作确认、UAC、状态与记录。`AddWindow` 负责新建表单 |
-| `ShareDesk.Core/Model.cs` | `Settings`、`Live`、`Snapshot`、`Entry` 和规则。按不区分大小写的共享名合并系统记录与快照 |
-| `ShareManager.cs` | `List / Disable / Restore / Create`。校验、互斥、备份、回读、结果记录，防止提交过期选择 |
-| `WindowsShares.cs`、`SmbBridge.ps1` | `IShareProvider` 的 Windows 实现。使用固定系统 PowerShell 路径和嵌入资源，输入为标准输入 JSON，名称、路径和权限不拼入命令文本。单次子进程等待上限 45 秒 |
-| `FolderLock.cs` | Windows 目录句柄、卷和文件 ID、磁盘类型、目录链与重解析点检查 |
-| `RegistryVault.cs` | `IVault` 实现。保存机器级恢复配置和最近操作，核对管理员和 SYSTEM 专用 ACL |
-| `Demo.cs`、`ShareDesk.Tests` | 内存后端和控制台测试，支持注入故障。演示无真实 SMB 写入和注册表写入 |
-
-### 持久化与恢复状态
-
-管理员写入使用 64 位注册表位置 `HKEY_LOCAL_MACHINE\SOFTWARE\ShareDesk.Local.v1`。每个共享保存一个 `share.共享名` 的 JSON 值。`recent` 保存最近 200 条事件，含时间、执行身份、动作、名称和结果。此处为受 Windows 权限控制的本地数据，未另行加密。管理员可修改记录，不能用作防篡改审计。
-
-| 数据组 | 保存内容 |
-|---|---|
-| 识别与状态 | Version、Name、Path、FolderId、Time、Stage。每次关闭前更新该名称的快照，保留最近一次配置 |
-| 权限与发布 | Sddl、Description、EncryptData、ConcurrentUserLimit、CachingMode、FolderEnumerationMode |
-| 可选设置 | CompressData、LeasingMode、DirectoryHandleLeasing、IsolatedTransport。取决于 Windows 提供的属性与参数 |
-| 实时数据 | 当前连接数、共享状态和特殊标记来自 Windows。恢复共享不会恢复原客户端会话 |
-
-`Stopping → Stopped → Starting → Restored` 是一次关闭和恢复的状态顺序。系统共享状态与注册表之间没有共同事务。程序重启时优先查询 Windows，再合并未完成的快照。仍有同名共享时以实际配置为准，遇到配置冲突阻止覆盖。没有同名共享且有待恢复快照时提供人工恢复。应用不会在启动时自动修改 SMB。
-
-**备份与卸载**　删除程序不会改变现有共享。需恢复的目录应先完成恢复，或由管理员按组织策略备份上述注册表项并限制备份访问。重装系统或丢失该项后，程序无法找回原共享权限。不得将快照直接导入其他机器。目录内容和文件系统权限需另行备份。
-
-## 05　故障处理与验收
-
-| 遇到的情况 | 处理方法 |
-|---|---|
-| 读取失败或权限不足 | 检查 Server 服务、Windows PowerShell 与 SmbShare 模块、当前权限和组织策略。恢复查询后刷新，避免重复提交 |
-| 客户端正在使用 | 让用户保存、关闭文件并断开共享，然后刷新。程序不会强行关闭客户端文件 |
-| 名称冲突或目录身份变化 | 对照原 UNC、路径、备份和当前访问范围，确认磁盘或目录是否更换。禁止直接覆盖同名共享 |
-| 新建或恢复后核对失败 | 先用系统工具核查实际权限和在线情况。若已出现非预期授权，立即由管理员按现场流程限制访问并复查。避免盲目重试 |
-| 明明关闭却仍能访问 | 检查同路径别名、父子目录共享、管理员共享及客户端缓存。撤销一个入口不会自动清理所有其他入口 |
-| 恢复成功却访问被拒绝 | 核对 UNC、登录身份、组成员、共享 ACL 与 NTFS 权限，再检查客户端 SMB 加密支持、网络与防火墙策略 |
-
-### 已完成的验证
-
-- Release 构建通过，0 个错误、0 个警告。已启动单文件演示程序并检查 WPF 列表、已关闭筛选、搜索、系统保护、创建对话框和切回本机只读模式。
-- 20 项自动测试通过，包含备份失败、配置漂移、共享权限、目录标识、操作中断、同名冲突、存储 ACL 策略、重启恢复逻辑及多个别名。
-- 在本机以普通权限读取了共享目录和账户信息。创建、移除、打开文件和配置变更分支另用隔离的命令替身验证。界面截图全部使用示例数据。
-- **未执行真实管理员写入。** 尚未在提升后的真实环境中完成 HKLM 写入、共享移除与重建、客户端重连及跨系统版本兼容性验证。当前版本适合评审和试用，生产部署前需通过下述验收。
-
-### 建议在隔离测试机验收
-
-1. 准备空目录和单独的本机测试账户，核对文件夹权限。使用「新建共享」创建唯一名称 `ShareDesk_Test`，只授予读取，要求加密。用已授权和未授权账户分别验证读写边界。
-2. 从另一台授权客户端打开测试文件。刷新后尝试关闭，预期被阻止。断开测试连接后记录完整共享配置及共享 ACL。
-3. 关闭该入口，确认系统已找不到该共享名、本地文件及 NTFS 权限不变。退出并重开管理员模式，验证「已关闭」仍有记录。
-4. 用独立测试目录模拟同名冲突及目录替换，确认两种情况均被拒绝。还原原目录后恢复共享，逐项比较原名称、路径、ACL、加密、缓存和枚举方式。复测客户端访问。
-5. 核对操作记录与失败提示。完成后清理隔离测试环境。任何一次回读不一致都应暂停上线，保留原配置并由管理员核查。
-
-以下 PowerShell 命令只查询测试共享和 NTFS 权限。请在关闭前与恢复后分别执行，便于逐项比较。
-
-```powershell
-$testName = 'ShareDesk_Test'
-$share = Get-SmbShare -Name $testName -ErrorAction Stop
-$share | Format-List Name,Path,ShareState,CurrentUsers,SecurityDescriptor,
-    EncryptData,ConcurrentUserLimit,CachingMode,FolderEnumerationMode,
-    CompressData,LeasingMode,DirectoryHandleLeasing,IsolatedTransport
-Get-SmbShareAccess -Name $testName
-(Get-Acl -LiteralPath $share.Path).Sddl
-```
-
-## 06　构建与技术依据
-
-在源码根目录使用 .NET 10 SDK，运行以下命令。控制台测试默认使用内存共享和本地目录身份检查。附加 `-- --read-only` 后会额外查询真实的本机共享和账户。
+安装 [.NET 10 SDK x64](https://dotnet.microsoft.com/download/dotnet/10.0)，在源码根目录使用 PowerShell 运行以下命令。
 
 ```powershell
 dotnet build .\ShareDesk.slnx -c Release
 dotnet run --project .\ShareDesk.Tests -c Release
 dotnet run --project .\ShareDesk.App -c Release -- --demo
+```
+
+生成依赖 .NET Desktop Runtime 的单文件程序。
+
+```powershell
 dotnet publish .\ShareDesk.App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:EnableSingleFileAnalyzer=false -p:DebugType=None -o .\publish
 ```
 
-### 微软接口参考
+## 测试与数据
 
-- [Get-SmbShare](https://learn.microsoft.com/en-us/powershell/module/smbshare/get-smbshare) 与 [MSFT_SmbShare](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/smb/msft-smbshare) 说明共享枚举、类型、状态和连接数字段。
-- [Remove-SmbShare](https://learn.microsoft.com/en-us/powershell/module/smbshare/remove-smbshare) 说明断开连接及未提交数据丢失的风险。[Get-SmbOpenFile](https://learn.microsoft.com/en-us/powershell/module/smbshare/get-smbopenfile) 提供客户端打开文件列表。
-- [New-SmbShare](https://learn.microsoft.com/en-us/powershell/module/smbshare/new-smbshare) 说明安全描述符、加密和缓存参数。[Get-SmbShareAccess](https://learn.microsoft.com/en-us/powershell/module/smbshare/get-smbshareaccess) 用于独立核对共享权限。
-- [Windows 管理共享](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/remove-administrative-shares) 说明系统管理共享的用途。[FILE_ID_INFO](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_info) 说明卷标识与文件标识。
-- [.NET 支持周期](https://learn.microsoft.com/en-us/dotnet/articles/core/versions/lts-current) 和 [.NET 10 下载](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) 可用于核对运行环境。
+- 默认测试使用内存共享和本地目录标识检查。加上 `-- --read-only` 可额外检查本机 Windows 查询和账户解析，不改动现有共享。
+- [Windows 工作流](.github/workflows/windows.yml) 对主分支执行独立的 SMB 集成测试。它仅在一次性 GitHub 托管虚拟机内创建临时测试目录和加密共享。拉取请求运行构建与普通测试，跳过真实共享操作。
+- 快照和最近 200 条操作记录保存在 `HKLM\SOFTWARE\ShareDesk.Local.v1`，仅允许本机管理员和 SYSTEM 访问。不应将快照、真实清单或含有账户及路径的截图上传至公共仓库。
+
+详细的管理边界、存储结构、故障处理和隔离环境验收步骤见[完整方案](docs/design.md)。
