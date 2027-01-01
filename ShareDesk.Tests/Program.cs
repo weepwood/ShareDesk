@@ -145,6 +145,30 @@ Case("CSV neutralizes spreadsheet formulas", (d,m,r) => {
         Check(csv.Split("\r\n")[1].StartsWith("\"'", StringComparison.Ordinal));
     }
 });
+Case("folder report preserves aliases and maps ancestors", (d,m,r) => {
+    d.Create(original with { Name = "Alias" });
+    d.Create(original with { Name = "Parent", Path = @"D:\Shared" });
+    d.Create(original with { Name = "Child", Path = original.Path + @"\Child" });
+    var routes = FolderReport.Routes(m.List(), original.Path, "PC");
+    Check(routes.Length == 4 && routes.Count(x => x.Relation == "本目录") == 2);
+    Check(routes.Single(x => x.Name == "Parent").Network == @"\\PC\Parent\资料");
+    Check(routes.Single(x => x.Name == "Child").Network == @"\\PC\Child");
+});
+Case("folder report excludes paused and administrative shares", (d,m,r) => {
+    m.Disable(r);
+    d.Shares.Add(new(original with { Name = "D$", Path = @"D:\" }, Special: true));
+    Check(FolderReport.Routes(m.List(), original.Path, "PC").Length == 0);
+});
+Case("folder report respects directory boundaries", (d,m,r) => {
+    Check(!FolderReport.Contains(@"D:\资料", @"D:\资料备份\a"));
+    Check(FolderReport.Contains(@"D:\Team\", @"d:\team\File"));
+    Check(FolderReport.Contains(@"D:\", original.Path));
+    Check(FolderReport.Routes(m.List(), @"D:\Shared\资料备份", "PC").Length == 0);
+});
+Case("folder report rejects nonlocal or ambiguous input", (d,m,r) => {
+    foreach(var input in new[] { @"\\remote\data", "A:folder", @"C:\..\foo", @"D:\test*", "" })
+        Reject(() => FolderReport.Normalize(input));
+});
 if (args.Contains("--read-only"))
 {
     using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();

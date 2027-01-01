@@ -52,11 +52,22 @@ try {
         return $p
     }
     $result = @()
+    $files = @()
     if ($q.Action -eq 'list') {
         $result = @(Read-Folders | ForEach-Object { Describe $_ })
     } else {
         $user = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
         if (!$user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw '需要管理员权限。' }
+        if ($q.Action -eq 'openFiles') {
+            $dir = ([string]$q.Folder).TrimEnd('\')
+            if (!$dir) { throw '请指定目录。' }
+            $files = @(Get-SmbOpenFile -IncludeHidden -ErrorAction Stop | ForEach-Object {
+                $path = [string]$_.Path
+                if ($path -eq $dir -or $path.StartsWith(($dir + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+                    [ordered]@{ Path = $path; Client = [string]$_.ClientComputerName; Account = [string]$_.ClientUserName }
+                }
+            })
+        } else {
         $s = $q.Spec
         $params = ParametersFor $s
         if ($q.Action -eq 'remove') {
@@ -83,8 +94,9 @@ try {
             if (@(Get-SmbShare -IncludeHidden | Where-Object { $_.Name -eq $s.Name }).Count) { throw '已存在同名共享。' }
             New-SmbShare @params -Confirm:$false -ErrorAction Stop | Out-Null
         } else { throw '不支持该操作。' }
+        }
     }
-    [Console]::Out.Write((ConvertTo-Json -InputObject @{ Items = $result } -Compress -Depth 6))
+    [Console]::Out.Write((ConvertTo-Json -InputObject @{ Items = $result; Files = $files } -Compress -Depth 6))
 } catch {
     [Console]::Out.Write((ConvertTo-Json -InputObject @{ Error = $_.Exception.Message } -Compress))
     exit 1

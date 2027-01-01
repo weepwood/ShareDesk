@@ -40,6 +40,10 @@ internal static class HostedWindowsSmoke
             catch (UnauthorizedAccessException) { }
             Console.WriteLine("PASS  Read test data over localhost SMB and verified write access was denied.");
             var current = find();
+            var opened = new WindowsShares().OpenFiles(current.Spec.Path);
+            Rules.Require(opened.Any(f => Rules.Same(f.Path, Path.Combine(current.Spec.Path, "probe.txt"))
+                && f.Client.Length > 0 && f.Account.Length > 0), "Missing open file or client details.");
+            Console.WriteLine("PASS  Verified per-folder open file, client and account reporting.");
             bool blocked = false;
             try { manager.Disable(current); }
             catch (InvalidOperationException ex) when (ex.Message.Contains("连接") || ex.Message.Contains("打开的 SMB 文件"))

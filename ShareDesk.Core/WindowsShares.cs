@@ -16,17 +16,25 @@ public sealed class WindowsShares : IShareProvider
         }
     }
 
-    public IReadOnlyList<Live> List() => Call("list", null);
+    public IReadOnlyList<Live> List() => Call("list", null).Items!;
     public void Remove(Settings spec) => Call("remove", spec);
     public void Create(Settings spec) => Call("create", spec);
 
-    private sealed record Reply(Live[]? Items, string? Error);
-    private static Live[] Call(string action, Settings? spec)
+    public OpenItem[] OpenFiles(string path)
+    {
+        string folder = FolderReport.Normalize(path);
+        var reply = Call("openFiles", null, folder);
+        return (reply.Files ?? throw new InvalidOperationException("未收到文件占用信息。"))
+            .Where(f => FolderReport.Contains(folder, f.Path)).ToArray();
+    }
+
+    private sealed record Reply(Live[]? Items, string? Error, OpenItem[]? Files);
+    private static Reply Call(string action, Settings? spec, string? folder = null)
     {
         if (action != "list")
         {
             Rules.Require(Elevated, "请使用管理员模式。");
-            Rules.Valid(spec!);
+            if (action != "openFiles") Rules.Valid(spec!);
         }
         using var resource = typeof(WindowsShares).Assembly.GetManifestResourceStream("ShareDesk.Core.SmbBridge.ps1")
             ?? throw new InvalidOperationException("缺少内置 SMB 适配器。");
@@ -44,7 +52,7 @@ public sealed class WindowsShares : IShareProvider
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 Windows PowerShell。");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write(JsonSerializer.Serialize(new { Action = action, Spec = spec }));
+        process.StandardInput.Write(JsonSerializer.Serialize(new { Action = action, Spec = spec, Folder = folder }));
         process.StandardInput.Close();
         if (!process.WaitForExit(45000))
         {
@@ -57,6 +65,6 @@ public sealed class WindowsShares : IShareProvider
         var reply = JsonSerializer.Deserialize<Reply>(text) ?? throw new InvalidOperationException("SMB 返回格式错误。");
         if (reply.Error != null || process.ExitCode != 0 || reply.Items == null)
             throw new InvalidOperationException(reply.Error ?? "SMB 操作失败，请刷新核对。");
-        return reply.Items;
+        return reply;
     }
 }

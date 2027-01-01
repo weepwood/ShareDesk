@@ -194,6 +194,7 @@
       <CheckBox DockPanel.Dock="Left" x:Name="AutoRefresh" Content="自动刷新（30 秒）" Margin="0,0,16,0" FontSize="13"
                 VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{StaticResource Muted}"
                 Checked="AutoRefreshChanged" Unchecked="AutoRefreshChanged" ToolTip="窗口在前台时自动刷新，操作和确认期间暂停"/>
+      <Button DockPanel.Dock="Right" x:Name="Inspect" Click="InspectClick" Style="{StaticResource Quiet}" Content="目录检查" ToolTip="查询目录的相关共享及 SMB 打开项"/>
       <Button DockPanel.Dock="Right" x:Name="History" Click="HistoryClick" Style="{StaticResource Quiet}" Content="操作记录"/>
       <Button DockPanel.Dock="Right" Click="HelpClick" Style="{StaticResource Quiet}" Content="使用说明" Margin="0,0,8,0"/>
       <TextBlock x:Name="Status" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>

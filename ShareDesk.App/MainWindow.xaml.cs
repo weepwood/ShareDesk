@@ -75,7 +75,7 @@ public partial class MainWindow : Window
         Add.IsEnabled = !busy && !failed;
         Export.IsEnabled = !busy && !failed && Rows.Items.Count > 0;
         Admin.IsEnabled = !busy && !manager.CanWrite;
-        Mode.IsEnabled = Refresh.IsEnabled = History.IsEnabled = !busy;
+        Inspect.IsEnabled = Mode.IsEnabled = Refresh.IsEnabled = History.IsEnabled = !busy;
         Change.IsEnabled = !busy && !loadingRights && Selected?.Item.Allowed == true && !failed;
         Status.Text = message;
         Status.ToolTip = message;
@@ -309,6 +309,13 @@ public partial class MainWindow : Window
         string detail = "网络权限    " + dialog.Permissions + "\n共享加密    " + (s.EncryptData ? "启用" : "未启用") +
             "\n请确认目录及其子目录都适合共享。不会调整 NTFS 权限或防火墙。";
         if (Confirm("新建", s, detail)) await Execute("新建", s, () => manager.Create(s));
+    }
+
+    private void InspectClick(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        var path = Selected is { Item.SystemShare: false } selected ? selected.Path : "";
+        new ReportWindow(manager, Computer, path) { Owner = this }.ShowDialog();
     }
 
     private void HistoryClick(object sender, RoutedEventArgs e)
