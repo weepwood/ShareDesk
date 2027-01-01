@@ -4,6 +4,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
+using System.IO;
+using System.Text;
+using Microsoft.Win32;
 using ShareDesk.Core;
 
 namespace ShareDesk.App;
@@ -26,12 +30,15 @@ public partial class MainWindow : Window
     private IReadOnlyList<Entry> entries = [];
     private bool started, busy, failed, loadingRights;
     private int selection;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private Row? Selected => Rows.SelectedItem as Row;
     private string Computer => manager.Demo ? "STUDIO-PC" : Environment.MachineName;
 
     public MainWindow()
     {
         InitializeComponent();
+        timer.Tick += RefreshTick;
+        Closed += (_, _) => { timer.Stop(); timer.Tick -= RefreshTick; };
         var desk = SystemParameters.WorkArea;
         MinHeight = Math.Min(MinHeight, Math.Max(510, desk.Height));
         Height = Math.Min(Height, desk.Height);
@@ -48,6 +55,16 @@ public partial class MainWindow : Window
         await LoadShares();
     }
 
+    private void AutoRefreshChanged(object sender, RoutedEventArgs e) =>
+        timer.IsEnabled = AutoRefresh.IsChecked == true;
+
+    private async void RefreshTick(object? sender, EventArgs e)
+    {
+        if (!started || busy || !IsActive || !IsEnabled || WindowState == WindowState.Minimized ||
+            Mouse.LeftButton == MouseButtonState.Pressed || !timer.IsEnabled) return;
+        await LoadShares(automatic: true);
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (busy) { e.Cancel = true; Status.Text = "正在完成 SMB 请求，请稍后关闭窗口。"; }
@@ -56,6 +73,7 @@ public partial class MainWindow : Window
     {
         busy = value;
         Add.IsEnabled = !busy && !failed;
+        Export.IsEnabled = !busy && !failed && Rows.Items.Count > 0;
         Admin.IsEnabled = !busy && !manager.CanWrite;
         Mode.IsEnabled = Refresh.IsEnabled = History.IsEnabled = !busy;
         Change.IsEnabled = !busy && !loadingRights && Selected?.Item.Allowed == true && !failed;
@@ -63,27 +81,30 @@ public partial class MainWindow : Window
         Status.ToolTip = message;
     }
 
-    private async Task LoadShares(string? name = null, string? outcome = null)
+    private async Task LoadShares(string? name = null, string? outcome = null, bool automatic = false)
     {
         SetBusy(true, "正在读取共享配置…");
         Machine.Text = Computer;
         Mode.Content = manager.Demo ? "返回本机" : "试用演示";
         AdminText.Text = manager.Demo ? "演示模式" : manager.CanWrite ? "管理员模式" : "进入管理员模式";
         History.Visibility = manager.CanWrite ? Visibility.Visible : Visibility.Collapsed;
-        Subtitle.Text = manager.Demo ? "演示模式  ·  所有更改仅保留在内存中，不会修改本机共享。" :
+        Subtitle.Text = manager.Demo ? "演示模式  ·  共享操作仅在内存中模拟，不会修改本机共享。" :
             manager.CanWrite ? "管理本机发布的共享，或恢复通过本工具关闭的共享。" :
             "当前为只读模式。进入管理员模式可查看已关闭的共享并进行更改。";
         Subtitle.Foreground = (Brush)FindResource(manager.Demo ? "Blue" : "Muted");
         try
         {
-            entries = await Task.Run(manager.List);
+            var latest = await Task.Run(manager.List);
+            bool unchanged = automatic && !failed && entries.SequenceEqual(latest);
+            entries = latest;
             failed = false;
             string message = outcome ?? $"已刷新   {DateTime.Now:HH:mm:ss}";
             var regular = entries.Where(x => !x.SystemShare).ToList();
             message += $"     ·     普通共享 {regular.Count}     ·     系统共享 {entries.Count - regular.Count}";
             SetBusy(false, message);
+            if (unchanged) return;
             if (name != null) { Query.Clear(); All.IsChecked = true; }
-            ApplyFilter(name);
+            ApplyFilter(name, automatic);
         }
         catch (Exception ex)
         {
@@ -97,7 +118,7 @@ public partial class MainWindow : Window
 
     private void FilterChanged(object sender, RoutedEventArgs e) { if (started) ApplyFilter(); }
 
-    private void ApplyFilter(string? name = null)
+    private void ApplyFilter(string? name = null, bool automatic = false)
     {
         if (!started) return;
         name ??= Selected?.Name;
@@ -108,17 +129,20 @@ public partial class MainWindow : Window
         SystemTab.Content = $"系统  {entries.Count - normal.Count}";
         var query = Query.Text.Trim();
         Placeholder.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        var filtered = entries.Where(x => SystemTab.IsChecked == true ? x.SystemShare :
-            !x.SystemShare && (All.IsChecked == true || (On.IsChecked == true && x.Status == "已开启") ||
-            (Off.IsChecked == true && x.Paused)))
-            .Where(x => x.Spec.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        x.Spec.Path.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .Select(x => new Row(x)).ToList();
+        var view = SystemTab.IsChecked == true ? ShareView.System : Off.IsChecked == true ? ShareView.Paused :
+            On.IsChecked == true ? ShareView.Online : ShareView.Normal;
+        var filtered = Inventory.Filter(entries, view, query, Computer).Select(x => new Row(x)).ToList();
+        var previous = Selected?.Item;
         Rows.ItemsSource = filtered;
+        Export.IsEnabled = !busy && !failed && filtered.Count > 0;
+        Export.ToolTip = $"导出当前筛选的 {filtered.Count} 项（含本地路径和网络路径）";
         Empty.Visibility = filtered.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!failed) Empty.Text = Off.IsChecked == true && !manager.CanWrite ? "进入管理员模式后，可查看本机保存的恢复记录。" :
             query.Length > 0 ? "没有匹配的共享，请更换关键词。" : Off.IsChecked == true ? "还没有通过 ShareDesk 关闭的共享。" : "此分类暂无共享。";
-        Rows.SelectedItem = filtered.FirstOrDefault(x => x.Name == name) ?? filtered.FirstOrDefault();
+        // A background change must not silently switch the action button to another target.
+        Rows.SelectedItem = automatic
+            ? filtered.FirstOrDefault(x => previous != null && x.Name == name && x.Path == previous.Spec.Path && x.Item.Paused == previous.Paused)
+            : filtered.FirstOrDefault(x => x.Name == name) ?? filtered.FirstOrDefault();
         if (Selected != null) Rows.ScrollIntoView(Selected);
         else { Detail.Visibility = Visibility.Collapsed; Nothing.Visibility = Visibility.Visible; }
     }
@@ -200,6 +224,36 @@ public partial class MainWindow : Window
     private async void RefreshClick(object sender, RoutedEventArgs e) { if (!busy) await LoadShares(); }
     private void Warn(string text) => MessageBox.Show(this, text, "ShareDesk", MessageBoxButton.OK, MessageBoxImage.Warning);
 
+    private async void ExportClick(object sender, RoutedEventArgs e)
+    {
+        if (busy || failed || Rows.Items.Count == 0) return;
+        var items = Rows.Items.Cast<Row>().Select(row => row.Item).ToArray();
+        string computer = Computer;
+        var save = new SaveFileDialog {
+            Title = $"导出当前 {items.Length} 项，包含本地路径和网络路径，请妥善保管",
+            Filter = "CSV 文件 (*.csv)|*.csv", DefaultExt = ".csv", AddExtension = true,
+            FileName = $"ShareDesk-{(manager.Demo ? "Demo" : "Shares")}-{DateTime.Now:yyyyMMdd-HHmmss}.csv",
+            OverwritePrompt = true
+        };
+        if (save.ShowDialog(this) != true) return;
+        if (!string.Equals(Path.GetExtension(save.FileName), ".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            Warn("请使用 .csv 文件扩展名。");
+            return;
+        }
+        SetBusy(true, "正在导出选中的清单…");
+        try
+        {
+            await File.WriteAllTextAsync(save.FileName, Inventory.ToCsv(items, computer), new UTF8Encoding(true));
+            SetBusy(false, $"已导出 {items.Length} 项    ·    {Path.GetFileName(save.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            SetBusy(false, "导出清单失败。");
+            Warn(ex.Message);
+        }
+    }
+
     private void CopyClick(object sender, RoutedEventArgs e)
     {
         try { Clipboard.SetText(Unc.Text); Status.Text = "已复制网络路径  " + Unc.Text; }
@@ -278,5 +332,6 @@ public partial class MainWindow : Window
         MessageBox.Show(this, "普通共享按共享名列出，同一路径可有多个入口。系统共享仅供查看。\n\n" +
             "进入管理员模式后，可以关闭、恢复或新建共享。仅能恢复通过本工具关闭且保留配置的共享。请先核对本地路径、共享权限与连接数。\n\n" +
             "关闭会移除单个网络入口，其他重叠入口和管理员共享不受影响。实际访问还取决于文件系统权限、网络和防火墙。\n\n" +
-            "F5 刷新列表     Ctrl+F 搜索     试用演示不更改本机", "使用说明");
+            "自动刷新仅在前台空闲时运行。导出清单会保存当前筛选结果中的本地路径和网络路径，不含账户、权限或快照。\n\n" +
+            "F5 刷新列表     Ctrl+F 搜索     试用演示不更改本机共享", "使用说明");
 }

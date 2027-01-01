@@ -73,6 +73,9 @@
       <Grid.RowDefinitions><RowDefinition Height="106"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <DockPanel VerticalAlignment="Center">
         <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal">
+          <Button x:Name="Export" Click="ExportClick" MinHeight="40" Margin="0,0,10,0" ToolTip="将当前筛选的共享导出为 CSV（含本地路径和网络路径）">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/><TextBlock Text="导出清单"/></StackPanel>
+          </Button>
           <Button x:Name="Refresh" Click="RefreshClick" MinHeight="40" Margin="0,0,10,0" ToolTip="刷新本机状态 (F5)">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" Style="{StaticResource Glyph}" Margin="0,0,9,0"/><TextBlock Text="刷新"/></StackPanel>
           </Button>
@@ -188,6 +191,9 @@
       </Grid>
     </Grid>
     <DockPanel Grid.Row="2" Margin="29,0" VerticalAlignment="Center">
+      <CheckBox DockPanel.Dock="Left" x:Name="AutoRefresh" Content="自动刷新（30 秒）" Margin="0,0,16,0" FontSize="13"
+                VerticalAlignment="Center" VerticalContentAlignment="Center" Foreground="{StaticResource Muted}"
+                Checked="AutoRefreshChanged" Unchecked="AutoRefreshChanged" ToolTip="窗口在前台时自动刷新，操作和确认期间暂停"/>
       <Button DockPanel.Dock="Right" x:Name="History" Click="HistoryClick" Style="{StaticResource Quiet}" Content="操作记录"/>
       <Button DockPanel.Dock="Right" Click="HelpClick" Style="{StaticResource Quiet}" Content="使用说明" Margin="0,0,8,0"/>
       <TextBlock x:Name="Status" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>

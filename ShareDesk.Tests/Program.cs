@@ -112,6 +112,39 @@ Case("empty list never implies lost shares are off", (d,m,r) => {
     d.Create(r.Spec); m.Disable(r); m.Restore(m.List().Single()); d.Shares.Clear();
     Check(!m.List().Any());
 });
+Case("inventory groups exclude administrative folders", (d,m,r) => {
+    var all = Demo.Example().List();
+    Check(Inventory.Filter(all, ShareView.Normal, "", "PC").Count() == 5);
+    Check(Inventory.Filter(all, ShareView.Online, "", "PC").Count() == 4);
+    Check(Inventory.Filter(all, ShareView.Paused, "", "PC").Count() == 1);
+    Check(Inventory.Filter(all, ShareView.System, "", "PC").Count() == 2);
+});
+Case("case insensitive search for local and UNC paths", (d,m,r) => {
+    Check(Inventory.Filter(m.List(), ShareView.Normal, @"d:\SHARED", "Desk").Single() == r);
+    Check(Inventory.Filter(m.List(), ShareView.Normal, @"\\desk\资料", "Desk").Single() == r);
+    Check(!Inventory.Filter(m.List(), ShareView.Normal, @"\\other\资料", "Desk").Any());
+});
+Case("export contains just filtered rows and no ACL or snapshot data", (d,m,r) => {
+    m.Disable(r);
+    m.Create(original with { Name = "NeverExport" });
+    string csv = Inventory.ToCsv(Inventory.Filter(m.List(), ShareView.Paused, "", "PC"), "PC");
+    Check(csv.Contains("已关闭") && csv.Contains($@"\\PC\{original.Name}"));
+    Check(!csv.Contains(original.Sddl) && !csv.Contains(original.Description) && !csv.Contains("NeverExport"));
+    Check(!csv.Contains(d.Id) && csv.Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length == 2);
+});
+Case("CSV quotes punctuation and prevents extra records", (d,m,r) => {
+    var row = r with { Spec = original with { Name = "A,\"B\"\nC" } };
+    string csv = Inventory.ToCsv([row], "PC");
+    Check(csv.Contains("\"A,\"\"B\"\" C\"") && csv.Count(c => c == '\n') == 2);
+});
+Case("CSV neutralizes spreadsheet formulas", (d,m,r) => {
+    foreach (var text in new[] { "=3+2", "+1234", "-4", "@A1", "\t=5", "\uFEFF＝1", " \u200B＋1" })
+    {
+        var row = r with { Spec = original with { Name = text } };
+        string csv = Inventory.ToCsv([row], "PC");
+        Check(csv.Split("\r\n")[1].StartsWith("\"'", StringComparison.Ordinal));
+    }
+});
 if (args.Contains("--read-only"))
 {
     using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();

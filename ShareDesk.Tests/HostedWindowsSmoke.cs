@@ -1,8 +1,44 @@
 using System.Security.Principal;
+using System.Runtime.InteropServices;
 using ShareDesk.Core;
 
 internal static class HostedWindowsSmoke
 {
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+    private static extern int WNetCancelConnection2W(string name, int flags, bool force);
+
+    private static void CheckLocalClient(ShareManager manager, string name, Func<Entry> find)
+    {
+        string unc = $@"\\localhost\{name}";
+        string remote = Path.Combine(unc, "probe.txt");
+        try
+        {
+            using var reader = new StreamReader(File.Open(remote, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+            Rules.Require(reader.ReadToEnd() == "ShareDesk test", "The restored share is not readable.");
+            try
+            {
+                using var write = File.Open(remote, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+                throw new Exception("A read-only account received write access.");
+            }
+            catch (UnauthorizedAccessException) { }
+            Console.WriteLine("PASS  Read test data over localhost SMB and verified write access was denied.");
+            var current = find();
+            bool blocked = false;
+            try { manager.Disable(current); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("连接") || ex.Message.Contains("打开的 SMB 文件"))
+            {
+                blocked = true;
+            }
+            Rules.Require(blocked && find().Current != null, "Closing while an SMB file is open must be blocked.");
+            Console.WriteLine("PASS  A real open file prevented removal of the share.");
+        }
+        finally
+        {
+            // Release only our unique test mapping. Never force-close a connection.
+            _ = WNetCancelConnection2W(unc, 0, false);
+        }
+    }
+
     // This test is intentionally separate from the default suite and from --read-only.
     // It uses a fresh, empty directory and never opens firewall ports or starts services.
     public static void Run()
@@ -28,6 +64,7 @@ internal static class HostedWindowsSmoke
 
         try
         {
+            File.WriteAllText(Path.Combine(folder.FullName, "probe.txt"), "ShareDesk test");
             manager.Create(spec);
             var live = Find();
             Rules.Require(live.Current != null && live.Allowed, "The test share is unavailable. " + live.Reason);
@@ -43,12 +80,14 @@ internal static class HostedWindowsSmoke
             Rules.Require(acl.SequenceEqual(folder.GetAccessControl().GetSecurityDescriptorBinaryForm()), "NTFS ACL changed.");
             Rules.Require(manager.History().Count == 6, "Expected three pairs of audit entries.");
             Console.WriteLine("PASS  Restored share with identical SMB settings and NTFS ACL. Verified audit entries.");
+            CheckLocalClient(manager, name, Find);
         }
         finally
         {
             var test = windows.List().SingleOrDefault(s => s.Spec.Name == name && Rules.Same(s.Spec.Path, folder.FullName));
             if (test != null && Rules.Block(test) == "") windows.Remove(test.Spec);
             Rules.Require(!windows.List().Any(x => x.Spec.Name == name), "Could not verify test share cleanup.");
+            File.Delete(Path.Combine(folder.FullName, "probe.txt"));
             folder.Delete(recursive: false);
             root.Delete(recursive: false);
             Console.WriteLine("PASS  Cleaned up the temporary share and its empty folder.");
