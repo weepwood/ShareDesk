@@ -108,6 +108,19 @@ internal static class HostedWindowsSmoke
             Rules.Require(acl.SequenceEqual(folder.GetAccessControl().GetSecurityDescriptorBinaryForm()), "NTFS ACL changed.");
             Rules.Require(manager.History().Count == 6, "Expected three pairs of audit entries.");
             Console.WriteLine("PASS  Restored share with identical SMB settings and NTFS ACL. Verified audit entries.");
+            var archive = manager.Decode(manager.Backup([restored]));
+            var changed = Permissions.Change(restored.Spec.Sddl, user.User!.Value, 2);
+            manager.EditAccess(restored, changed);
+            Rules.Require(Rules.Equivalent(restored.Spec with { Sddl = changed }, Find().Spec), "ACL edit failed.");
+            manager.Import(archive.Shares.Single());
+            Rules.Require(Rules.Equivalent(restored.Spec, Find().Spec), "ACL rollback failed.");
+            Console.WriteLine("PASS  Real ACL edit and protected archive rollback.");
+            var deadline = DateTimeOffset.UtcNow.AddMinutes(1);
+            manager.Schedule(Find(), deadline);
+            var timed = ShareManager.Local().RunDue(deadline);
+            Rules.Require(timed.Single().Success && Find().Paused, "Scheduled close failed.");
+            Rules.Require(manager.Batch([Find()], true).Single().Success, "Batch restore failed.");
+            Console.WriteLine("PASS  HKLM schedule, timed close and batch restore.");
             CheckLocalClient(manager, name, Find);
         }
         finally

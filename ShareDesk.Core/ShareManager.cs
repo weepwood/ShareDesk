@@ -5,6 +5,7 @@ public interface IShareProvider
     IReadOnlyList<Live> List();
     void Remove(Settings spec);
     void Create(Settings spec);
+    void Edit(Settings before, string descriptor);
 }
 public interface IVault
 {
@@ -12,10 +13,12 @@ public interface IVault
     void Save(Snapshot entry);
     void Log(string action, string name, string result);
     IReadOnlyList<string> History();
+    ClosePlan[] Plans();
+    void SavePlans(ClosePlan[] plans);
 }
 public interface IFolderLock : IDisposable { string Id { get; } }
 
-public sealed class ShareManager(IShareProvider provider, IVault vault, Func<string,IFolderLock> open,
+public sealed partial class ShareManager(IShareProvider provider, IVault vault, Func<string,IFolderLock> open,
                                  bool canWrite, bool demo = false)
 {
     public bool CanWrite => canWrite;
@@ -46,21 +49,27 @@ public sealed class ShareManager(IShareProvider provider, IVault vault, Func<str
         finally { gate.ReleaseMutex(); }
     }
 
-    public void Disable(Entry selected) => Modify("关闭", selected.Spec, () =>
+    public void Disable(Entry selected) => Modify("关闭", selected.Spec, () => {
+        Rules.Require(!selected.Paused && selected.Allowed, "当前选择无法关闭。");
+        Stop(selected.Spec);
+    });
+
+    private void Stop(Settings s, string? expectedId = null)
     {
-        var s = selected.Spec;
         var found = List().Where(x => Rules.Same(x.Spec.Name, s.Name)).ToList();
-        Rules.Require(found.Count == 1 && found[0].Current != null && found[0].Spec == s && !selected.Paused,
+        Rules.Require(found.Count == 1 && found[0].Current != null && found[0].Spec == s,
                       "共享已变化，请刷新后重新确认。");
         Rules.Require(found[0].Allowed, found[0].Reason);
         using var folder = open(s.Path);
+        Rules.Require(expectedId == null || expectedId == folder.Id, "目录身份变化，已跳过。");
+        ClearPlan(s.Name);
         var backup = new Snapshot(s, folder.Id, Stage.Stopping, DateTimeOffset.UtcNow);
         vault.Save(backup);
         Rules.Require(vault.Read().Contains(backup), "备份回读不一致，已取消关闭。");
         provider.Remove(s);
         Rules.Require(!provider.List().Any(l => Rules.Same(l.Spec.Name, s.Name)), "仍检测到同名共享，请刷新核对。");
         vault.Save(backup with { Stage = Stage.Stopped });
-    });
+    }
 
     public void Restore(Entry selected) => Modify("恢复", selected.Spec, () =>
     {

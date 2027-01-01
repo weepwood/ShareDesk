@@ -70,7 +70,7 @@ try {
         } else {
         $s = $q.Spec
         $params = ParametersFor $s
-        if ($q.Action -eq 'remove') {
+        if ($q.Action -in @('remove','edit')) {
             $root = $s.Path.TrimEnd('\')
             foreach ($file in @(Get-SmbOpenFile -IncludeHidden -ErrorAction Stop)) {
                 $path = [string]$file.Path
@@ -89,7 +89,12 @@ try {
                     throw "共享配置已变化 ($k)，关闭已取消。"
                 }
             }
-            Remove-SmbShare -InputObject $matchesByName[0] -Force -Confirm:$false -ErrorAction Stop | Out-Null
+            if ($q.Action -eq 'edit') {
+                if (!$q.Descriptor) { throw '缺少权限配置。' }
+                Set-SmbShare -InputObject $matchesByName[0] -SecurityDescriptor $q.Descriptor -Force -Confirm:$false -ErrorAction Stop | Out-Null
+            } else {
+                Remove-SmbShare -InputObject $matchesByName[0] -Force -Confirm:$false -ErrorAction Stop | Out-Null
+            }
         } elseif ($q.Action -eq 'create') {
             if (@(Get-SmbShare -IncludeHidden | Where-Object { $_.Name -eq $s.Name }).Count) { throw '已存在同名共享。' }
             New-SmbShare @params -Confirm:$false -ErrorAction Stop | Out-Null

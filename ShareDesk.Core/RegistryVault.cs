@@ -51,6 +51,22 @@ public sealed class RegistryVault : IVault
         return list;
     }
 
+    public ClosePlan[] Plans()
+    {
+        using var root = Registry.LocalMachine.OpenSubKey(Root);
+        if (root == null) return [];
+        CheckAccess(root);
+        return JsonSerializer.Deserialize<ClosePlan[]>((string?)root.GetValue("timers") ?? "[]")
+            ?? throw new InvalidDataException("关闭计划无效。");
+    }
+
+    public void SavePlans(ClosePlan[] plans)
+    {
+        using var root = Writable();
+        root.SetValue("timers", JsonSerializer.Serialize(plans), RegistryValueKind.String);
+        root.Flush();
+    }
+
     public void Save(Snapshot entry)
     {
         using var root = Writable();

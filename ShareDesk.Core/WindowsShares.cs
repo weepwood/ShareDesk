@@ -17,6 +17,7 @@ public sealed class WindowsShares : IShareProvider
     }
 
     public IReadOnlyList<Live> List() => Call("list", null).Items!;
+    public void Edit(Settings before, string descriptor) => Call("edit", before, descriptor: descriptor);
     public void Remove(Settings spec) => Call("remove", spec);
     public void Create(Settings spec) => Call("create", spec);
 
@@ -29,7 +30,7 @@ public sealed class WindowsShares : IShareProvider
     }
 
     private sealed record Reply(Live[]? Items, string? Error, OpenItem[]? Files);
-    private static Reply Call(string action, Settings? spec, string? folder = null)
+    private static Reply Call(string action, Settings? spec, string? folder = null, string? descriptor = null)
     {
         if (action != "list")
         {
@@ -52,7 +53,7 @@ public sealed class WindowsShares : IShareProvider
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 Windows PowerShell。");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write(JsonSerializer.Serialize(new { Action = action, Spec = spec, Folder = folder }));
+        process.StandardInput.Write(JsonSerializer.Serialize(new { Action = action, Spec = spec, Folder = folder, Descriptor = descriptor }));
         process.StandardInput.Close();
         if (!process.WaitForExit(45000))
         {

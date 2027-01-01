@@ -28,6 +28,14 @@ public sealed class Demo : IShareProvider, IVault, IFolderLock
     }
     public IReadOnlyList<Live> List() => Shares.ToList();
     public void Create(Settings spec) => Shares.Add(new(AlterCreation ? spec with { Sddl = "D:(A;;FA;;;WD)" } : spec));
+    private ClosePlan[] plans = [];
+    public ClosePlan[] Plans() => plans.ToArray();
+    public void SavePlans(ClosePlan[] value) => plans = value;
+    public void Edit(Settings before, string descriptor)
+    {
+        int i = Shares.FindIndex(x => x.Spec == before);
+        Shares[i] = Shares[i] with { Spec = before with { Sddl = descriptor } };
+    }
     public void Remove(Settings spec)
     {
         if (FailRemove) throw new IOException("模拟操作被阻止");

@@ -169,6 +169,59 @@ Case("folder report rejects nonlocal or ambiguous input", (d,m,r) => {
     foreach(var input in new[] { @"\\remote\data", "A:folder", @"C:\..\foo", @"D:\test*", "" })
         Reject(() => FolderReport.Normalize(input));
 });
+Case("batch continues after busy share", (d,m,r) => {
+    d.Shares.Add(new(original with { Name = "Busy" }, Users: 1));
+    var result = m.Batch(m.List(), false);
+    Check(result.Count(x => x.Success) == 1 && m.List().Single(x => !x.Paused).Spec.Name == "Busy");
+    Check(m.Batch(m.List(), true).Count(x => x.Success) == 1 && d.Shares.Count == 2);
+});
+Case("one-shot plan across restart", (d,m,r) => {
+    var due = DateTimeOffset.UtcNow.AddHours(1);
+    m.Schedule(r, due);
+    Check(!m.RunDue(due.AddSeconds(-1)).Any());
+    Check(d.Manager().RunDue(due).Single().Success && m.List().Single().Paused);
+    Check(!m.RunDue(due).Any());
+});
+Case("cancel and expire", (d,m,r) => {
+    var due = DateTimeOffset.UtcNow.AddHours(1);
+    m.Schedule(r, due); m.Cancel(m.Plans().Single()); Check(!m.RunDue(due).Any());
+    m.Schedule(r, due); Check(!m.RunDue(due.AddHours(1)).Single().Success && d.Shares.Count == 1);
+});
+Case("timed close rejects changes and active users", (d,m,r) => {
+    var due = DateTimeOffset.UtcNow.AddHours(1);
+    m.Schedule(r, due); d.Id = "new";
+    Check(!m.RunDue(due).Single().Success);
+    m.Schedule(r, due); d.Shares[0] = d.Shares[0] with { Users = 1 };
+    Check(!m.RunDue(due).Single().Success && d.Shares.Count == 1);
+});
+Case("edit ACL preserves deny ACE and unrelated allows", (d,m,r) => {
+    var acl = Permissions.Change(original.Sddl,"S-1-5-32-545",2);
+    m.EditAccess(r, acl);
+    Check(acl.Contains("(D;;FA;;;BG)") && acl.Contains("(A;;FA;;;BA)") && d.Shares.Single().Spec.Sddl == acl);
+    Reject(() => m.EditAccess(r, original.Sddl));
+});
+Case("no last allow removal or new Everyone grant", (d,m,r) => {
+    Reject(() => Permissions.Change("D:(A;;FA;;;BA)", "S-1-5-32-544", 0));
+    Reject(() => Permissions.Change(original.Sddl, "S-1-1-0", 3));
+});
+Case("protected archive restores online and paused states", (d,m,r) => {
+    d.Create(original with { Name = "Second" });
+    m.Disable(r);
+    var data = m.Backup(m.List());
+    var target = new Demo().Manager();
+    foreach (var item in target.Decode(data).Shares) target.Import(item);
+    Check(target.List().Count == 2 && target.List().Count(x => x.Paused) == 1);
+    data[^1] ^= 1;
+    try { m.Decode(data); throw new Exception("Tamper accepted"); }
+    catch (System.Security.Cryptography.CryptographicException) { }
+});
+Case("restore ACL without overwriting a different path", (d,m,r) => {
+    var saved = m.Decode(m.Backup([r])).Shares.Single();
+    m.EditAccess(r, Demo.ReadAcl); m.Import(saved);
+    Check(d.Shares.Single().Spec == original);
+    d.Shares[0] = new(original with { Path = @"C:\Other" });
+    Reject(() => m.Import(saved));
+});
 if (args.Contains("--read-only"))
 {
     using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
