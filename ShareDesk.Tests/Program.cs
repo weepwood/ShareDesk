@@ -1,0 +1,120 @@
+using ShareDesk.Core;
+using System.Text.Json;
+
+var original = new Settings("资料 ' $ &", @"D:\Shared\资料", "D:(D;;FA;;;BG)(A;;0x1200a9;;;BU)(A;;FA;;;BA)",
+                            "配置回读", true, "Documents", "AccessBased", 10, true, "Full", true, false);
+int count = 0;
+void Check(bool ok) { if (!ok) throw new Exception("Assertion failed"); }
+void Reject(Action test)
+{
+    try { test(); } catch (InvalidOperationException) { return; } catch (IOException) { return; }
+    throw new Exception("Action should have been rejected");
+}
+void Case(string name, Action<Demo, ShareManager, Entry> test)
+{
+    var d = new Demo();
+    d.Create(original);
+    var m = d.Manager();
+    test(d, m, m.List().Single());
+    Console.WriteLine($"PASS  {++count}  {name}");
+}
+Case("disable, restart, restore ACL and all settings", (d,m,r) => {
+    m.Disable(r);
+    Check(d.Shares.Count == 0 && m.List().Single().Paused);
+    d.Manager().Restore(m.List().Single());
+    Check(d.List().Single().Spec == original && d.Snapshots.Single().Stage == Stage.Restored);
+});
+Case("system shares", (d,m,r) => {
+    foreach(var n in new[] { "C$", "IPC$", "ADMIN$", "SYSVOL", "NetLogon", "print$" })
+        Reject(() => m.Create(original with { Name = n }));
+    d.Shares[0] = d.Shares[0] with { Special = true };
+    Reject(() => m.Disable(r));
+});
+Case("active or unknown users", (d,m,r) => {
+    foreach (uint? users in new uint?[]{ 3, null }) {
+        d.Shares[0] = d.Shares[0] with { Users = users }; Reject(() => m.Disable(r));
+    }
+    Check(!d.Snapshots.Any());
+});
+Case("write failure prevents removal", (d,m,r) => {
+    d.FailSave = true; Reject(() => m.Disable(r)); Check(d.Shares.Count == 1);
+});
+Case("failed removal stays live", (d,m,r) => {
+    d.FailRemove = true; Reject(() => m.Disable(r)); Check(!m.List().Single().Paused);
+});
+Case("interrupted removal recoverable", (d,m,r) => {
+    d.FailAfterRemove = true; Reject(() => m.Disable(r)); m.Restore(m.List().Single()); Check(d.Shares.Count == 1);
+});
+Case("changed folder blocked", (d,m,r) => {
+    m.Disable(r); d.Id="different"; Reject(() => m.Restore(m.List().Single())); Check(d.Shares.Count == 0);
+});
+Case("same name conflict and external changes", (d,m,r) => {
+    m.Disable(r); var paused = m.List().Single(); d.Create(original with { Path = @"D:\Other" });
+    Reject(() => m.Restore(paused)); Check(!m.List().Single().Allowed);
+});
+Case("new share never overwrites recovery record", (d,m,r) => {
+    m.Disable(r); Reject(() => m.Create(original)); Check(d.Shares.Count == 0);
+});
+Case("stale permissions", (d,m,r) => {
+    d.Shares[0] = new(original with { Sddl = Demo.ReadAcl }); Reject(() => m.Disable(r));
+});
+Case("permission verification after restore", (d,m,r) => {
+    m.Disable(r); d.AlterCreation = true; Reject(() => m.Restore(m.List().Single()));
+    Check(!m.List().Single().Allowed && d.Snapshots[0].Stage == Stage.Starting);
+});
+Case("no elevation", (d,m,r) => {
+    Reject(() => d.Manager(false).Disable(r)); Check(d.Audit.Count == 0);
+});
+Case("unsafe paths, names and ACL", (d,m,r) => {
+    foreach (var folder in new[] { @"D:\", @"\\host\folder", @"C:\..\test", @"C:\file:stream" })
+        Reject(() => Rules.Valid(original with { Path = folder }));
+    Reject(() => Rules.Valid(original with { Name = "test*" }));
+    Reject(() => Rules.Valid(original with { Sddl = "O:BA" }));
+    Reject(() => Rules.Valid(original with { Sddl = "invalid" }));
+});
+Case("multiple names for a folder", (d,m,r) => {
+    m.Create(original with { Name = "Alias" }); m.Disable(r);
+    Check(d.Shares.Single().Spec.Name == "Alias" && m.List().Count == 2);
+    Check(Rules.Related(@"D:\test", @"D:\test\data") && !Rules.Related(@"D:\test", @"D:\test2"));
+});
+Case("registry serialization", (d,m,r) => {
+    m.Disable(r); var b = d.Snapshots.Single();
+    Check(JsonSerializer.Deserialize<Snapshot>(JsonSerializer.Serialize(b)) == b);
+});
+Case("unsupported policies", (d,m,r) => {
+    d.Shares[0] = new(original, Restriction: "policy"); Reject(() => m.Disable(r));
+});
+Case("directory ID stable between opens", (d,m,r) => {
+    using var a = FolderLock.Open(Environment.CurrentDirectory);
+    using var b = FolderLock.Open(Environment.CurrentDirectory); Check(a.Id == b.Id);
+});
+Case("machine storage ACL allows only Administrators and SYSTEM", (d,m,r) => {
+    var acl = new System.Security.AccessControl.RegistrySecurity();
+    acl.SetSecurityDescriptorSddlForm("D:P(A;;KA;;;SY)(A;;KA;;;BA)");
+    RegistryVault.ValidatePermissions(acl);
+    acl.SetSecurityDescriptorSddlForm("D:P(A;;KA;;;SY)(A;;KA;;;BA)(A;;KR;;;BU)");
+    Reject(() => RegistryVault.ValidatePermissions(acl));
+});
+Case("no group or owner fallback for missing DACL", (d,m,r) => {
+    Check(!Rules.Equivalent(original, original with { Sddl = "O:BAG:BA" }));
+    Check(Rules.Equivalent(original, original with { Sddl = "O:BAG:BA" + original.Sddl }));
+    Check(!Rules.Equivalent(original, original with { EncryptData = false }));
+});
+Case("empty list never implies lost shares are off", (d,m,r) => {
+    d.Shares.Clear();
+    Check(!m.List().Any());
+    d.Create(r.Spec); m.Disable(r); m.Restore(m.List().Single()); d.Shares.Clear();
+    Check(!m.List().Any());
+});
+if (args.Contains("--read-only"))
+{
+    using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+    if (identity.User?.Value.StartsWith("S-1-5-21-") == true) {
+        var readOnly = Rules.NewShare("只读", @"D:\Test", identity.Name, false, true);
+        Check(readOnly.Sddl.Contains(identity.User.Value) && readOnly.Sddl.Contains("1200a9"));
+        Console.WriteLine("PASS  READ-ONLY  account resolution and read ACL");
+    }
+    var live = new WindowsShares().List();
+    Console.WriteLine($"PASS  READ-ONLY  folders={live.Count} system={live.Count(s=>s.Special)} validSettings={live.Count(s=>Rules.Invalid(s.Spec)=="")}");
+}
+Console.WriteLine($"All {count} tests passed.");

@@ -1,0 +1,25 @@
+<Window x:Class="ShareDesk.App.AddWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{StaticResource BaseWindow}"
+        Title="新建共享" SizeToContent="Height" Width="510" ResizeMode="NoResize" WindowStartupLocation="CenterOwner" Background="White">
+  <Border Background="White" Padding="27,20,27,26"><StackPanel>
+    <TextBlock Text="新建文件夹共享" FontSize="22" FontWeight="Bold"/>
+    <TextBlock x:Name="Info" Text="仅为指定账户授予共享权限，不更改文件系统权限。" Foreground="{StaticResource Muted}" Margin="0,7,0,12"/>
+    <TextBlock Text="本地文件夹" Margin="0,10,0,6"/>
+    <DockPanel><Button DockPanel.Dock="Right" Content="浏览…" x:Name="Browse" Margin="8,0,0,0" Click="BrowseClick"/>
+      <TextBox x:Name="Folder" AutomationProperties.Name="本地文件夹"/></DockPanel>
+    <TextBlock Text="共享名称" Margin="0,16,0,6"/>
+    <TextBox x:Name="ShareName" AutomationProperties.Name="共享名称" MaxLength="80"/>
+    <TextBlock Text="允许访问的账户或组（计算机名\用户 或 域\用户）" Margin="0,16,0,6"/>
+    <TextBox x:Name="Account" AutomationProperties.Name="账户或组"/>
+    <StackPanel Orientation="Horizontal" Margin="0,18">
+      <RadioButton x:Name="ReadOnly" Content="只读" IsChecked="True" GroupName="Access" VerticalContentAlignment="Center"/>
+      <RadioButton x:Name="Modify" Content="更改（含删除）" Margin="25,0,0,0" GroupName="Access" VerticalContentAlignment="Center"/>
+      <CheckBox Content="要求 SMB 加密" IsChecked="True" x:Name="Encryption" Margin="25,0,0,0" VerticalContentAlignment="Center"/>
+    </StackPanel>
+    <TextBlock Text="请确认所选账户具备相应的文件系统权限。要求加密时，不支持加密的客户端将无法连接。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" FontSize="13"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,23,0,0">
+      <Button Content="取消" MinWidth="82" IsCancel="True"/>
+      <Button x:Name="Next" Content="核对配置" MinWidth="104" Margin="10,0,0,0" Style="{StaticResource Primary}" Click="NextClick" IsDefault="True"/>
+    </StackPanel>
+  </StackPanel></Border>
+</Window>

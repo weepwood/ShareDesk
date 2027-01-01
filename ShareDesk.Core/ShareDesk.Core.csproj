@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="ShareDesk.Tests" />
+    <EmbeddedResource Include="SmbBridge.ps1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,33 @@
+# Build outputs and machine-specific settings
+bin/
+obj/
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+TestResults/
+artifacts/
+publish/
+*.pdb
+*.exe
+*.dll
+*.zip
+
+# Local data, credentials, snapshots and diagnostics
+.env
+.env.*
+*.pfx
+*.p12
+*.key
+*.reg
+*.log
+*.dmp
+*.csv
+*.local.json
+*.backup.json
+*.snapshot.json
+.workbuddy/
+.codex/
