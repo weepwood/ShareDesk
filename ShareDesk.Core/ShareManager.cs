@@ -50,7 +50,8 @@ public sealed partial class ShareManager(IShareProvider provider, IVault vault, 
     }
 
     public void Disable(Entry selected) => Modify("关闭", selected.Spec, () => {
-        Rules.Require(!selected.Paused && selected.Allowed, "当前选择无法关闭。");
+        Rules.Require(!selected.Paused, "该共享已关闭。");
+        Rules.Require(selected.Allowed, selected.Reason);
         Stop(selected.Spec);
     });
 

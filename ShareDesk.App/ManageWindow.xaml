@@ -1,0 +1,100 @@
+<Window x:Class="ShareDesk.App.ManageWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Style="{StaticResource BaseWindow}" Title="共享管理 · ShareDesk"
+ Width="1000" Height="740" MinWidth="850" MinHeight="575" WindowStartupLocation="CenterOwner">
+ <Window.Resources>
+  <Style TargetType="TabItem">
+   <Setter Property="Padding" Value="18,9"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+    <Border Name="Box" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}" Margin="0,0,5,6">
+      <ContentPresenter ContentSource="Header"/>
+    </Border>
+    <ControlTemplate.Triggers>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Box" Property="Background" Value="#DFEBFF"/><Setter Property="Foreground" Value="#174FBA"/></Trigger>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#E7F0FF"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="DataGridColumnHeader"><Setter Property="Background" Value="#E9F0FC"/><Setter Property="Padding" Value="9,7"/></Style>
+  <Style TargetType="DataGridCell"><Setter Property="Padding" Value="8,6"/><Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="DataGridCell"><Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border></ControlTemplate>
+  </Setter.Value></Setter></Style>
+ </Window.Resources>
+ <Border Background="#F5F8FC" Padding="24,18">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="240"/><RowDefinition Height="42"/></Grid.RowDefinitions>
+   <DockPanel Margin="0,0,0,14">
+    <Button x:Name="Reload" DockPanel.Dock="Right" Content="刷新" Click="ReloadClick"/>
+    <Button x:Name="SelectAll" DockPanel.Dock="Right" Content="全选" Click="SelectClick" Margin="0,0,8,0"/>
+    <TextBlock x:Name="Heading" FontWeight="Bold" FontSize="22" VerticalAlignment="Center" Text="共享管理"/>
+    <TextBlock x:Name="Counter" Style="{StaticResource Caption}" Margin="20,0,0,0"/>
+   </DockPanel>
+   <DataGrid x:Name="Table" Grid.Row="1" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column"
+    Background="White" BorderBrush="{StaticResource Stroke}" AlternatingRowBackground="#F7F9FD" GridLinesVisibility="None"
+    SelectionMode="Extended" SelectionUnit="FullRow" SelectionChanged="Selected">
+    <DataGrid.Columns>
+     <DataGridTextColumn Header="共享名" Binding="{Binding Name}" Width="1.5*"/>
+     <DataGridTextColumn Header="本地路径" Binding="{Binding Path}" Width="2.5*"/>
+     <DataGridTextColumn Header="状态" Binding="{Binding State}" Width="82"/>
+     <DataGridTextColumn Header="连接" Binding="{Binding Users}" Width="64"/>
+     <DataGridTextColumn Header="定时关闭（本地时间）" Binding="{Binding Due}" Width="194"/>
+    </DataGrid.Columns>
+   </DataGrid>
+   <TabControl Grid.Row="2" x:Name="Tools" Margin="0,16,0,4" BorderBrush="{StaticResource Stroke}" Padding="18,12">
+    <TabItem Header="批量开关">
+     <StackPanel>
+      <TextBlock Text="选中多个共享，按顺序执行" FontWeight="SemiBold" FontSize="16"/>
+      <TextBlock Text="关闭前保存配置，开启时按原权限恢复。状态不适用、受保护或有连接的项目会跳过。每项独立执行。" TextWrapping="Wrap" Margin="0,9,0,18" Foreground="{StaticResource Muted}"/>
+      <StackPanel Orientation="Horizontal">
+       <Button Content="批量开启" Click="RestoreClick" Style="{StaticResource Primary}"/>
+       <Button Content="批量关闭" Click="DisableClick" Margin="10,0" Foreground="#B13029"/>
+      </StackPanel>
+     </StackPanel>
+    </TabItem>
+    <TabItem Header="定时关闭">
+     <StackPanel>
+      <StackPanel Orientation="Horizontal">
+       <DatePicker x:Name="Day" Width="154" VerticalContentAlignment="Center"/>
+       <TextBox x:Name="Time" Margin="8,0" Width="81" ToolTip="24 小时制 HH:mm"/>
+       <Button Content="15 分钟后" Tag="15" Click="Preset" Style="{StaticResource Quiet}"/>
+       <Button Content="1 小时后" Tag="60" Click="Preset" Style="{StaticResource Quiet}"/>
+       <Button Content="保存计划" Click="ScheduleClick" Style="{StaticResource Primary}" Margin="14,0,8,0"/>
+       <Button Content="取消计划" Click="CancelClick"/>
+      </StackPanel>
+      <TextBlock Text="一次性计划，使用本地时间。请保持管理员窗口运行，可最小化。重启后逾期超过 5 分钟、有人连接或配置变化时跳过，不强行断开。重新设置会替换原计划。" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,12,0,7"/>
+      <TextBlock x:Name="PlansInfo" FontSize="13"/>
+     </StackPanel>
+    </TabItem>
+    <TabItem Header="共享权限">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="1.1*"/></Grid.ColumnDefinitions>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,0,16,0"><TextBlock x:Name="Acl" TextWrapping="Wrap" LineHeight="22"/></ScrollViewer>
+      <StackPanel Grid.Column="1">
+       <TextBlock Text="选择已有账户或输入 计算机名\用户、域\组 或 SID" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+       <ComboBox x:Name="Account" IsEditable="True" Height="32" Margin="0,6,0,8" VerticalContentAlignment="Center"/>
+       <DockPanel>
+        <Button Content="核对更改" Click="EditClick" Style="{StaticResource Primary}" DockPanel.Dock="Right" Margin="10,0,0,0"/>
+        <ComboBox x:Name="Level" SelectedIndex="1" VerticalContentAlignment="Center">
+         <ComboBoxItem Content="移除允许项"/><ComboBoxItem Content="只读"/><ComboBoxItem Content="更改（含删除）"/><ComboBoxItem Content="完全控制"/>
+        </ComboBox>
+       </DockPanel>
+      </StackPanel>
+     </Grid>
+    </TabItem>
+    <TabItem Header="配置备份与恢复">
+     <StackPanel>
+      <TextBlock Text="备份所选共享的配置与权限，不含文件、NTFS 权限、定时计划或日志。仅限本机同一 Windows 用户、同一模式解密。" TextWrapping="Wrap"/>
+      <TextBlock Text="导入时预览备份内全部共享。已关闭的记录保持关闭，同名在线共享仅允许还原权限，路径和其他设置冲突时跳过。" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,7,0,14"/>
+      <StackPanel Orientation="Horizontal">
+       <Button Content="备份所选配置" Click="BackupClick" Style="{StaticResource Primary}"/>
+       <Button Content="从文件恢复…" Click="ImportClick" Margin="10,0"/>
+      </StackPanel>
+     </StackPanel>
+    </TabItem>
+   </TabControl>
+   <DockPanel Grid.Row="3">
+    <Button x:Name="Details" Content="执行结果" DockPanel.Dock="Right" Click="DetailsClick" Style="{StaticResource Quiet}" IsEnabled="False"/>
+    <TextBlock x:Name="Status" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+   </DockPanel>
+  </Grid>
+ </Border>
+</Window>

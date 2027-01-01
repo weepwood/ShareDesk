@@ -55,6 +55,7 @@
           <TextBlock Text="SMB 共享管理" FontSize="15" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="Manage" Click="ManageClick" Content="共享管理" ToolTip="批量开关、定时关闭、共享权限和配置备份" Margin="0,0,6,0" Style="{StaticResource Primary}"/>
           <Button x:Name="Mode" Click="ModeClick" Style="{StaticResource Quiet}" Content="试用演示" Margin="0,0,10,0"/>
           <Border Background="#F0F4F9" CornerRadius="7" Padding="11,7" Margin="0,0,10,0">
             <StackPanel Orientation="Horizontal">

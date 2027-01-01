@@ -140,7 +140,9 @@ public sealed partial class ShareManager
         }
         Rules.Require(saved.Count > 0, "未选择共享。");
         var data = new Archive(1, Environment.MachineName, demo, DateTimeOffset.UtcNow, saved.ToArray());
-        return ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(data), "ShareDesk-v1"u8.ToArray(), DataProtectionScope.CurrentUser);
+        var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(data), "ShareDesk-v1"u8.ToArray(), DataProtectionScope.CurrentUser);
+        Rules.Require(bytes.Length <= 16777216, "备份超过 16 MiB，请分批备份。");
+        return bytes;
     }
 
     public Archive Decode(byte[] bytes)

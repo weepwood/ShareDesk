@@ -23,6 +23,8 @@ publish/
 *.p12
 *.key
 *.reg
+*.sdbak
+*.sdbak.*.tmp
 *.log
 *.dmp
 *.csv

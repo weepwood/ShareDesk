@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     private IReadOnlyList<Entry> entries = [];
     private bool started, busy, failed, loadingRights;
     private int selection;
+    private ManageWindow? management;
+    private readonly DispatcherTimer scheduler = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private Row? Selected => Rows.SelectedItem as Row;
     private string Computer => manager.Demo ? "STUDIO-PC" : Environment.MachineName;
@@ -37,8 +39,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        scheduler.Tick += CheckPlans;
+        scheduler.Start();
         timer.Tick += RefreshTick;
-        Closed += (_, _) => { timer.Stop(); timer.Tick -= RefreshTick; };
+        Closed += (_, _) => { timer.Stop(); timer.Tick -= RefreshTick; scheduler.Stop(); scheduler.Tick -= CheckPlans; };
         var desk = SystemParameters.WorkArea;
         MinHeight = Math.Min(MinHeight, Math.Max(510, desk.Height));
         Height = Math.Min(Height, desk.Height);
@@ -65,8 +69,56 @@ public partial class MainWindow : Window
         await LoadShares(automatic: true);
     }
 
+    private async void ManageClick(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        if (!manager.CanWrite) { Elevate(); return; }
+        management = new ManageWindow(manager, Selected?.Name);
+        management.ShowDialog();
+        management = null;
+        if (!busy) await LoadShares();
+    }
+
+    private async void CheckPlans(object? sender, EventArgs e)
+    {
+        if (busy || !manager.CanWrite || management?.Processing == true) return;
+        try
+        {
+            var plans = manager.Plans();
+            if (plans.Length == 0) { Manage.Content = "共享管理"; return; }
+            Manage.Content = $"共享管理 · {plans.Length}";
+            var now = DateTimeOffset.Now;
+            if (!plans.Any(x => x.Due <= now)) return;
+            SetBusy(true, "正在核对定时关闭计划…");
+            var dialog = management;
+            if (dialog != null) dialog.IsEnabled = false;
+            try
+            {
+                var results = await Task.Run(() => manager.RunDue(now));
+                string message = $"定时关闭 {results.Count(x => x.Success)} 项，跳过或失败 {results.Count(x => !x.Success)} 项。详见操作记录。";
+                if (dialog?.IsVisible == true) await dialog.RefreshRows(message: message);
+                await LoadShares(outcome: message);
+            }
+            finally { if (dialog != null) dialog.IsEnabled = true; }
+        }
+        catch (Exception ex) { SetBusy(false, "计划检查失败：" + ex.Message); }
+    }
+
+    private bool ConfirmPause()
+    {
+        try
+        {
+            if (manager.Plans().Length == 0) return true;
+            return MessageBox.Show(this, manager.Demo ? "退出演示将丢弃所有演示计划，确认退出？" :
+                "仍有定时计划。离开管理员模式后本窗口将停止检查。重新打开时，逾期 5 分钟内仍会执行。是否继续？",
+                "定时计划",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+        catch (Exception) { return true; }
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (!busy && !ConfirmPause()) { e.Cancel = true; return; }
         if (busy) { e.Cancel = true; Status.Text = "正在完成 SMB 请求，请稍后关闭窗口。"; }
     }
     private void SetBusy(bool value, string message)
@@ -75,7 +127,7 @@ public partial class MainWindow : Window
         Add.IsEnabled = !busy && !failed;
         Export.IsEnabled = !busy && !failed && Rows.Items.Count > 0;
         Admin.IsEnabled = !busy && !manager.CanWrite;
-        Inspect.IsEnabled = Mode.IsEnabled = Refresh.IsEnabled = History.IsEnabled = !busy;
+        Manage.IsEnabled = Inspect.IsEnabled = Mode.IsEnabled = Refresh.IsEnabled = History.IsEnabled = !busy;
         Change.IsEnabled = !busy && !loadingRights && Selected?.Item.Allowed == true && !failed;
         Status.Text = message;
         Status.ToolTip = message;
@@ -218,6 +270,8 @@ public partial class MainWindow : Window
     private async void ModeClick(object sender, RoutedEventArgs e)
     {
         if (busy) return;
+        if (!ConfirmPause()) return;
+        Manage.Content = "共享管理";
         manager = manager.Demo ? ShareManager.Local() : Demo.Example();
         await LoadShares("");
     }
@@ -339,6 +393,7 @@ public partial class MainWindow : Window
         MessageBox.Show(this, "普通共享按共享名列出，同一路径可有多个入口。系统共享仅供查看。\n\n" +
             "进入管理员模式后，可以关闭、恢复或新建共享。仅能恢复通过本工具关闭且保留配置的共享。请先核对本地路径、共享权限与连接数。\n\n" +
             "关闭会移除单个网络入口，其他重叠入口和管理员共享不受影响。实际访问还取决于文件系统权限、网络和防火墙。\n\n" +
+            "顶部「共享管理」支持批量开关、定时关闭、编辑共享权限与配置备份恢复。定时计划需保持管理员窗口运行。\n\n" +
             "自动刷新仅在前台空闲时运行。导出清单会保存当前筛选结果中的本地路径和网络路径，不含账户、权限或快照。\n\n" +
             "F5 刷新列表     Ctrl+F 搜索     试用演示不更改本机共享", "使用说明");
 }
