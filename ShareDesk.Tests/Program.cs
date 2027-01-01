@@ -1,6 +1,12 @@
 using ShareDesk.Core;
 using System.Text.Json;
 
+if (args is ["--hosted-smb-smoke"])
+{
+    HostedWindowsSmoke.Run();
+    return;
+}
+
 var original = new Settings("资料 ' $ &", @"D:\Shared\资料", "D:(D;;FA;;;BG)(A;;0x1200a9;;;BU)(A;;FA;;;BA)",
                             "配置回读", true, "Documents", "AccessBased", 10, true, "Full", true, false);
 int count = 0;
