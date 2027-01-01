@@ -71,7 +71,7 @@ public static class Rules
         if (share.Restriction.Length != 0) return share.Restriction;
         if (share.State != "Online") return "系统报告此共享不在线，暂不可操作。";
         if (share.Users is null) return "无法确认连接数，已阻止关闭。";
-        if (share.Users > 0) return $"当前有 {share.Users} 个连接，请先让用户保存文件并断开连接，再刷新。";
+        if (share.Users > 0) return $"当前有 {share.Users} 个连接。请保存文件并断开网络映射后刷新。仅关闭文件可能仍保留连接。";
         return Invalid(share.Spec);
     }
 

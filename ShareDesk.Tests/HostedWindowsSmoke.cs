@@ -4,13 +4,30 @@ using ShareDesk.Core;
 
 internal static class HostedWindowsSmoke
 {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct Resource
+    {
+        public uint Scope, Type, DisplayType, Usage;
+        public string? Local, Remote, Comment, Provider;
+    }
+
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+    private static extern int WNetAddConnection2W(ref Resource resource, IntPtr password, IntPtr username, uint flags);
+
     [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
     private static extern int WNetCancelConnection2W(string name, int flags, bool force);
 
     private static void CheckLocalClient(ShareManager manager, string name, Func<Entry> find)
     {
         string unc = $@"\\localhost\{name}";
-        string remote = Path.Combine(unc, "probe.txt");
+        // An implicit UNC session may stay connected after FileStream.Dispose().
+        // Give this test its own nonpersistent drive so it can explicitly release the connection.
+        string drive = "ZYXWVUTSRQPONMLK".Select(c => c + ":").First(letter =>
+            !Environment.GetLogicalDrives().Contains(letter + "\\", StringComparer.OrdinalIgnoreCase));
+        var resource = new Resource { Local = drive, Remote = unc, Type = 1 };
+        int connected = WNetAddConnection2W(ref resource, IntPtr.Zero, IntPtr.Zero, 4);
+        Rules.Require(connected == 0, $"Could not create temporary SMB mapping (Windows error {connected}).");
+        string remote = Path.Combine(drive + "\\", "probe.txt");
         try
         {
             using var reader = new StreamReader(File.Open(remote, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
@@ -35,7 +52,14 @@ internal static class HostedWindowsSmoke
         finally
         {
             // Release only our unique test mapping. Never force-close a connection.
-            _ = WNetCancelConnection2W(unc, 0, false);
+            int result = WNetCancelConnection2W(drive, 0, false);
+            for (int attempt = 0; result == 2401 && attempt < 10; attempt++)
+            {
+                Thread.Sleep(1000);
+                result = WNetCancelConnection2W(drive, 0, false);
+            }
+            Rules.Require(result == 0, $"Could not release test mapping (Windows error {result}).");
+            Console.WriteLine("PASS  Released the temporary test mapping.");
         }
     }
 
@@ -84,8 +108,14 @@ internal static class HostedWindowsSmoke
         }
         finally
         {
-            var test = windows.List().SingleOrDefault(s => s.Spec.Name == name && Rules.Same(s.Spec.Path, folder.FullName));
-            if (test != null && Rules.Block(test) == "") windows.Remove(test.Spec);
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                var test = windows.List().SingleOrDefault(s => s.Spec.Name == name && Rules.Same(s.Spec.Path, folder.FullName));
+                if (test == null) break;
+                if (Rules.Block(test) == "") { windows.Remove(test.Spec); break; }
+                Console.WriteLine($"Waiting for the client disconnect. Connections: {test.Users}.");
+                Thread.Sleep(1500);
+            }
             Rules.Require(!windows.List().Any(x => x.Spec.Name == name), "Could not verify test share cleanup.");
             File.Delete(Path.Combine(folder.FullName, "probe.txt"));
             folder.Delete(recursive: false);
